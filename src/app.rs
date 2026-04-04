@@ -119,7 +119,8 @@ impl App {
     }
 
     fn next_break_mode(&self) -> Mode {
-        if self.sessions_completed % self.config.timer.sessions_until_long_break == 0 {
+        let interval = self.config.timer.sessions_until_long_break.max(1);
+        if self.sessions_completed % interval == 0 {
             Mode::LongBreak
         } else {
             Mode::Break
@@ -185,7 +186,7 @@ impl App {
     }
 
     pub fn session_label(&self) -> String {
-        let total = self.config.timer.sessions_until_long_break;
+        let total = self.config.timer.sessions_until_long_break.max(1);
         let current = (self.sessions_completed % total) + 1;
         format!("{} / {}", current, total)
     }
