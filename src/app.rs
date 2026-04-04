@@ -46,6 +46,8 @@ pub struct App {
     pub quote_idx: usize,
     /// Splash screen countdown ticks (25 ticks of 100ms = 2.5s)
     pub splash_ticks: u8,
+    /// State to restore when quit prompt is dismissed
+    pub pre_quit_state: AppState,
 }
 
 impl App {
@@ -60,6 +62,7 @@ impl App {
             goal: None,
             quote_idx: 0,
             splash_ticks: 25,
+            pre_quit_state: AppState::Running,
             config,
         }
     }

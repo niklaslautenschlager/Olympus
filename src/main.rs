@@ -25,10 +25,13 @@ async fn main() -> Result<()> {
     let mut app = App::new(cfg);
     let mut input_state = InputState::new();
 
-    // Terminal setup
+    // Terminal setup — raw mode must be restored on all exit paths
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
+    if let Err(e) = execute!(stdout, EnterAlternateScreen) {
+        let _ = disable_raw_mode();
+        return Err(e.into());
+    }
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
@@ -37,10 +40,11 @@ async fn main() -> Result<()> {
 
     let result = run_loop(&mut terminal, &mut app, &mut input_state, &mut tick_rx).await;
 
-    // Cleanup
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
+    // Cleanup unconditionally — ignore individual cleanup errors so the
+    // original result (if an error) is returned unchanged.
+    let _ = disable_raw_mode();
+    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
+    let _ = terminal.show_cursor();
 
     result
 }
@@ -83,25 +87,23 @@ async fn run_loop(
     Ok(())
 }
 
+/// Yields when a key event is available, without blocking the tokio runtime.
 async fn wait_for_key_event() {
-    tokio::task::spawn_blocking(|| {
-        loop {
-            if crossterm::event::poll(std::time::Duration::from_millis(10)).unwrap_or(false) {
-                break;
-            }
+    loop {
+        if event::poll(std::time::Duration::from_millis(0)).unwrap_or(false) {
+            break;
         }
-    })
-    .await
-    .unwrap_or(());
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 /// Returns true if the app should quit.
-fn handle_key(
-    app: &mut App,
-    input: &mut InputState,
-    code: KeyCode,
-    modifiers: KeyModifiers,
-) -> bool {
+fn handle_key(app: &mut App, input: &mut InputState, code: KeyCode, modifiers: KeyModifiers) -> bool {
+    // Ctrl+C always quits, regardless of state
+    if code == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL) {
+        return true;
+    }
+
     match input.mode.clone() {
         InputMode::GoalEdit => {
             match code {
@@ -118,31 +120,22 @@ fn handle_key(
                     input.goal_buf.clear();
                     input.mode = InputMode::Normal;
                 }
-                KeyCode::Backspace => {
-                    input.goal_buf.pop();
-                }
-                KeyCode::Char(c) => {
-                    input.goal_buf.push(c);
-                }
+                KeyCode::Backspace => { input.goal_buf.pop(); }
+                KeyCode::Char(c) => { input.goal_buf.push(c); }
                 _ => {}
             }
         }
-        InputMode::TimerEdit { .. } => {
-            let (mut focus, mut brk, mut long_brk, mut field) =
-                if let InputMode::TimerEdit { focus, brk, long_brk, ref field } = input.mode {
-                    (focus, brk, long_brk, field.clone())
-                } else {
-                    unreachable!()
-                };
-
+        InputMode::TimerEdit { focus, brk, long_brk, field } => {
+            let mut focus = focus;
+            let mut brk = brk;
+            let mut long_brk = long_brk;
+            let mut field = field;
             match code {
                 KeyCode::Enter => {
                     app.apply_timer_edit(focus, brk, long_brk);
                     input.mode = InputMode::Normal;
                 }
-                KeyCode::Esc => {
-                    input.mode = InputMode::Normal;
-                }
+                KeyCode::Esc => { input.mode = InputMode::Normal; }
                 KeyCode::Up => {
                     field = field.prev();
                     input.mode = InputMode::TimerEdit { focus, brk, long_brk, field };
@@ -176,7 +169,8 @@ fn handle_key(
                 match code {
                     KeyCode::Char('y') | KeyCode::Char('Y') => return true,
                     _ => {
-                        app.state = AppState::Running;
+                        // Restore the state we had before entering the quit prompt
+                        app.state = app.pre_quit_state.clone();
                     }
                 }
                 return false;
@@ -184,9 +178,10 @@ fn handle_key(
 
             match code {
                 KeyCode::Char('q') => {
+                    // Save current state so we can restore it if quit is cancelled
+                    app.pre_quit_state = app.state.clone();
                     app.state = AppState::QuitPrompt;
                 }
-                KeyCode::Char('c') if modifiers.contains(KeyModifiers::CONTROL) => return true,
                 KeyCode::Char('p') | KeyCode::Char(' ') => app.toggle_pause(),
                 KeyCode::Char('s') => app.skip(),
                 KeyCode::Char('r') => app.reset(),
