@@ -15,6 +15,11 @@ const SEP: &str = "────────────────────�
 pub fn render(frame: &mut Frame, app: &App, input: &InputState) {
     let area = frame.size();
 
+    // Splash state is handled by splash::render() in main — not our responsibility
+    if matches!(app.state, AppState::Splash) {
+        return;
+    }
+
     // Terminal too small guard
     if area.width < 60 || area.height < 20 {
         render_too_small(frame, area);
