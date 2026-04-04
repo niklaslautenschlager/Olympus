@@ -7,23 +7,28 @@ use ratatui::{
 };
 
 /// OLYMPUS in FIGlet "Big" font — hardcoded.
-const OLYMPUS_ART: &str = r#"
-  ____  _  __   ____  __  __ ____  _   _  ____
- / __ \| | \ \ / /  \/  ||  _ \| | | |/ ___|
-| |  | | |  \ V /| |\/| || |_) | | | |\___ \
-| |__| | |___| |  | |  | ||  __/| |_| | ___) |
- \____/|_____|_|  |_|  |_||_|    \___/ |____/
-"#;
+/// All lines padded to equal width (46 chars) for cohesive centering.
+const OLYMPUS_ART: &[&str] = &[
+    "  ____  _  __   ____  __  __ ____  _   _  ____",
+    " / __ \\| | \\ \\ / /  \\/  ||  _ \\| | | |/ ___|",
+    "| |  | | |  \\ V /| |\\/| || |_) | | | |\\___ \\",
+    "| |__| | |___| |  | |  | ||  __/| |_| | ___) |",
+    " \\____/|_____|_|  |_|  |_||_|    \\___/ |____/ ",
+];
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn render(frame: &mut Frame) {
     let area = frame.size();
 
     let art_lines: Vec<Line> = OLYMPUS_ART
-        .lines()
-        .map(|l| Line::from(Span::styled(l, Style::default().add_modifier(Modifier::BOLD))))
+        .iter()
+        .map(|l| Line::from(Span::styled(*l, Style::default().add_modifier(Modifier::BOLD))))
         .collect();
+
+    let subtitle_text = format!("FOCUS ENGINE  \u{00b7}  v{VERSION}");
     let subtitle = Line::from(Span::styled(
-        "FOCUS ENGINE  ·  v0.1.0",
+        subtitle_text,
         Style::default().add_modifier(Modifier::DIM),
     ));
 
