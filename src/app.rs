@@ -48,6 +48,8 @@ pub struct App {
     pub splash_ticks: u8,
     /// State to restore when quit prompt is dismissed
     pub pre_quit_state: AppState,
+    /// Sub-second tick counter: decrement remaining_secs every 10 ticks (1s)
+    tick_counter: u8,
 }
 
 impl App {
@@ -63,6 +65,7 @@ impl App {
             quote_idx: 0,
             splash_ticks: 25,
             pre_quit_state: AppState::Running,
+            tick_counter: 0,
             config,
         }
     }
@@ -77,10 +80,14 @@ impl App {
                 }
             }
             AppState::Running => {
-                if self.remaining_secs > 0 {
-                    self.remaining_secs -= 1;
-                } else {
-                    self.session_complete();
+                self.tick_counter += 1;
+                if self.tick_counter >= 10 {
+                    self.tick_counter = 0;
+                    if self.remaining_secs > 0 {
+                        self.remaining_secs -= 1;
+                    } else {
+                        self.session_complete();
+                    }
                 }
             }
             AppState::Notification {
@@ -139,6 +146,7 @@ impl App {
             }
         };
         self.reset_timer_for_mode();
+        self.tick_counter = 0;
         self.state = AppState::Running;
     }
 
@@ -148,6 +156,7 @@ impl App {
 
     pub fn reset(&mut self) {
         self.remaining_secs = self.total_secs;
+        self.tick_counter = 0;
     }
 
     pub fn toggle_pause(&mut self) {
