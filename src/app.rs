@@ -38,12 +38,18 @@ pub struct App {
     pub total_secs: u64,
     /// Seconds remaining in current session
     pub remaining_secs: u64,
-    /// How many FOCUS sessions completed
+    /// Total FOCUS sessions completed across all cycles
     pub sessions_completed: u32,
+    /// Focus sessions completed within the current cycle (resets after long break)
+    pub sessions_in_cycle: u32,
+    /// How many long breaks completed — drives cycle progression: 0→4, 1→8, 2+→12
+    pub long_breaks_completed: u32,
     /// Current goal text
     pub goal: Option<String>,
-    /// Quote shown in current focus session (index into QUOTES)
+    /// Index into the quotes list for the displayed quote
     pub quote_idx: usize,
+    /// Accumulated running seconds for quote rotation (every 300s = 5 min)
+    pub quote_elapsed_secs: u64,
     /// Splash screen countdown ticks (25 ticks of 100ms = 2.5s)
     pub splash_ticks: u8,
     /// State to restore when quit prompt is dismissed
@@ -61,12 +67,24 @@ impl App {
             total_secs,
             remaining_secs: total_secs,
             sessions_completed: 0,
+            sessions_in_cycle: 0,
+            long_breaks_completed: 0,
             goal: None,
             quote_idx: 0,
+            quote_elapsed_secs: 0,
             splash_ticks: 25,
-            pre_quit_state: AppState::Running,
+            pre_quit_state: AppState::Paused,
             tick_counter: 0,
             config,
+        }
+    }
+
+    /// Number of focus sessions per cycle based on progression: 4 → 8 → 12
+    pub fn effective_cycle(&self) -> u32 {
+        match self.long_breaks_completed {
+            0 => 4,
+            1 => 8,
+            _ => 12,
         }
     }
 
@@ -76,13 +94,19 @@ impl App {
                 if self.splash_ticks > 0 {
                     self.splash_ticks -= 1;
                 } else {
-                    self.state = AppState::Running;
+                    // Wait for user to press start after splash
+                    self.state = AppState::Paused;
                 }
             }
             AppState::Running => {
                 self.tick_counter += 1;
                 if self.tick_counter >= 10 {
                     self.tick_counter = 0;
+                    self.quote_elapsed_secs += 1;
+                    // Rotate quote every 5 minutes of running time
+                    if self.quote_elapsed_secs % 300 == 0 {
+                        self.quote_idx = self.quote_idx.wrapping_add(1);
+                    }
                     if self.remaining_secs > 0 {
                         self.remaining_secs -= 1;
                     } else {
@@ -118,6 +142,7 @@ impl App {
         let msg = match self.mode {
             Mode::Focus => {
                 self.sessions_completed += 1;
+                self.sessions_in_cycle += 1;
                 ["FOCUS COMPLETE", "time for a break."]
             }
             Mode::Break | Mode::LongBreak => ["BREAK OVER", "back to work."],
@@ -129,8 +154,7 @@ impl App {
     }
 
     fn next_break_mode(&self) -> Mode {
-        let interval = self.config.timer.sessions_until_long_break.max(1);
-        if self.sessions_completed % interval == 0 {
+        if self.sessions_in_cycle >= self.effective_cycle() {
             Mode::LongBreak
         } else {
             Mode::Break
@@ -138,16 +162,23 @@ impl App {
     }
 
     fn advance_mode(&mut self) {
+        let was_long_break = self.mode == Mode::LongBreak;
         self.mode = match self.mode {
             Mode::Focus => self.next_break_mode(),
             Mode::Break | Mode::LongBreak => {
-                self.quote_idx = self.sessions_completed as usize;
+                // Rotate to a new quote for the next focus session
+                self.quote_idx = self.quote_idx.wrapping_add(1);
+                if was_long_break {
+                    self.long_breaks_completed += 1;
+                    self.sessions_in_cycle = 0;
+                }
                 Mode::Focus
             }
         };
         self.reset_timer_for_mode();
         self.tick_counter = 0;
-        self.state = AppState::Running;
+        // Require manual start for every new session/break
+        self.state = AppState::Paused;
     }
 
     pub fn skip(&mut self) {
@@ -165,6 +196,11 @@ impl App {
             AppState::Paused => AppState::Running,
             ref s => s.clone(),
         };
+    }
+
+    pub fn toggle_light_mode(&mut self) {
+        self.config.display.light_mode = !self.config.display.light_mode;
+        let _ = crate::config::save(&self.config);
     }
 
     pub fn apply_timer_edit(&mut self, focus_min: u64, break_min: u64, long_break_min: u64) {
@@ -197,13 +233,20 @@ impl App {
         1.0 - (self.remaining_secs as f64 / self.total_secs as f64)
     }
 
+    /// "current / total" label reflecting the active cycle size
     pub fn session_label(&self) -> String {
-        let total = self.config.timer.sessions_until_long_break.max(1);
-        let current = (self.sessions_completed % total) + 1;
-        format!("{} / {}", current, total)
+        let cycle = self.effective_cycle();
+        // sessions_in_cycle is completed sessions; current is the one in progress
+        let current = (self.sessions_in_cycle + 1).min(cycle);
+        format!("{} / {}", current, cycle)
     }
 
     pub fn current_quote(&self) -> &'static str {
         quotes::pick(self.quote_idx)
+    }
+
+    /// True when the timer hasn't started yet (full time remaining, paused)
+    pub fn is_unstarted(&self) -> bool {
+        self.state == AppState::Paused && self.remaining_secs == self.total_secs
     }
 }

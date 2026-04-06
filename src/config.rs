@@ -26,6 +26,7 @@ impl Default for TimerConfig {
 pub struct DisplayConfig {
     pub show_percentage: bool,
     pub bar_width: usize,
+    pub light_mode: bool,
 }
 
 impl Default for DisplayConfig {
@@ -33,6 +34,7 @@ impl Default for DisplayConfig {
         Self {
             show_percentage: true,
             bar_width: 32,
+            light_mode: false,
         }
     }
 }

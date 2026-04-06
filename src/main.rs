@@ -59,7 +59,7 @@ async fn run_loop(
         // Draw
         terminal.draw(|frame| {
             if app.state == AppState::Splash {
-                splash::render(frame);
+                splash::render(frame, app.config.display.light_mode);
             } else {
                 ui::render(frame, app, input_state);
             }
@@ -196,6 +196,7 @@ fn handle_key(app: &mut App, input: &mut InputState, code: KeyCode, modifiers: K
                         field: TimerField::Focus,
                     };
                 }
+                KeyCode::Char('l') => app.toggle_light_mode(),
                 _ => {}
             }
         }

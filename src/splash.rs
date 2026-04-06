@@ -1,40 +1,62 @@
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span, Text},
-    widgets::Paragraph,
+    widgets::{Clear, Paragraph},
     Frame,
 };
 
-/// OLYMPUS in FIGlet "Big" font — hardcoded.
-/// All lines padded to equal width (46 chars) for cohesive centering.
 const OLYMPUS_ART: &[&str] = &[
-    "  ____  _  __   ____  __  __ ____  _   _  ____",
-    " / __ \\| | \\ \\ / /  \\/  ||  _ \\| | | |/ ___|",
-    "| |  | | |  \\ V /| |\\/| || |_) | | | |\\___ \\",
-    "| |__| | |___| |  | |  | ||  __/| |_| | ___) |",
-    " \\____/|_____|_|  |_|  |_||_|    \\___/ |____/ ",
+    " ██████╗  ██╗     ██╗   ██╗███╗   ███╗██████╗  ██╗   ██╗███████╗",
+    "██╔═══██╗ ██║     ╚██╗ ██╔╝████╗ ████║██╔══██╗ ██║   ██║██╔════╝",
+    "██║   ██║ ██║      ╚████╔╝ ██╔████╔██║██████╔╝ ██║   ██║███████╗",
+    "██║   ██║ ██║       ╚██╔╝  ██║╚██╔╝██║██╔═══╝  ██║   ██║╚════██║",
+    "╚██████╔╝ ███████╗   ██║   ██║ ╚═╝ ██║██║      ╚██████╔╝███████║",
+    " ╚═════╝  ╚══════╝   ╚═╝   ╚═╝     ╚═╝╚═╝       ╚═════╝ ╚══════╝",
 ];
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub fn render(frame: &mut Frame) {
+pub fn render(frame: &mut Frame, light: bool) {
     let area = frame.size();
+
+    if light {
+        frame.render_widget(Clear, area);
+        let bg = Paragraph::new("").style(Style::default().bg(Color::White));
+        frame.render_widget(bg, area);
+    }
+
+    let (art_style, sub_style) = if light {
+        (
+            Style::default().fg(Color::Black).add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::DarkGray),
+        )
+    } else {
+        (
+            Style::default().add_modifier(Modifier::BOLD),
+            Style::default().add_modifier(Modifier::DIM),
+        )
+    };
 
     let art_lines: Vec<Line> = OLYMPUS_ART
         .iter()
-        .map(|l| Line::from(Span::styled(*l, Style::default().add_modifier(Modifier::BOLD))))
+        .map(|l| Line::from(Span::styled(*l, art_style)))
         .collect();
 
     let subtitle_text = format!("FOCUS ENGINE  \u{00b7}  v{VERSION}");
-    let subtitle = Line::from(Span::styled(
-        subtitle_text,
-        Style::default().add_modifier(Modifier::DIM),
-    ));
+    let subtitle = Line::from(Span::styled(subtitle_text, sub_style));
+
+    let tagline_style = if light {
+        Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC)
+    } else {
+        Style::default().add_modifier(Modifier::DIM | Modifier::ITALIC)
+    };
 
     let mut all_lines = art_lines;
     all_lines.push(Line::from(""));
     all_lines.push(subtitle);
+    all_lines.push(Line::from(""));
+    all_lines.push(Line::from(Span::styled("Great things take time", tagline_style)));
 
     let content_height = all_lines.len() as u16;
     let top_pad = area.height.saturating_sub(content_height) / 2;
@@ -48,6 +70,13 @@ pub fn render(frame: &mut Frame) {
         ])
         .split(area);
 
-    let para = Paragraph::new(Text::from(all_lines)).alignment(Alignment::Center);
+    let para_style = if light {
+        Style::default().bg(Color::White).fg(Color::Black)
+    } else {
+        Style::default()
+    };
+    let para = Paragraph::new(Text::from(all_lines))
+        .alignment(Alignment::Center)
+        .style(para_style);
     frame.render_widget(para, chunks[1]);
 }
